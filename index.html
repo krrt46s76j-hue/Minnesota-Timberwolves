@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>森林狼球迷站</title>
+<meta name="claude:search" content="非官方的明尼苏达森林狼球迷页面，手机样式。可查看赛程、比分和新闻链接，深蓝与绿色配色。">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="森林狼">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+:root{--bg:#0c2340;--card:#15345a;--text:#f2f5f8;--sub:#a9bacd;--accent:#78be20}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,"PingFang SC",sans-serif;padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+header,main{max-width:560px;margin:auto;padding:12px 16px}
+h1{margin:0;font-size:22px}.sub{color:var(--sub);font-size:13px}
+.card{display:block;background:var(--card);border-radius:14px;padding:14px;margin-bottom:10px;color:var(--text);text-decoration:none}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.big{font-size:18px;font-weight:600}.tag{color:var(--accent);font-size:13px;font-weight:600}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#081a30;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;color:var(--sub);font:inherit;padding:14px}
+nav button.on{color:var(--accent);font-weight:700}
+.hero{text-align:center;background:linear-gradient(160deg,#15345a,#236192);border-radius:18px;padding:16px;font-weight:700}.hero b{display:block;font-size:64px;line-height:1.2}
+img{max-width:100%;border-radius:10px;display:block}.face{width:64px;height:48px;object-fit:cover}
+.act{cursor:pointer}.btn{border:1px solid var(--accent);background:none;color:var(--text);border-radius:20px;padding:8px 14px;margin:0 6px 10px 0;font:inherit}.btn.on{background:var(--accent);color:#081a30}
+</style>
+</head>
+<body>
+<header><h1>🐺 森林狼球迷站</h1><div class="sub">非官方 · 时间按手机时区显示</div><div class="sub" id="state">正在连接实时数据…</div></header>
+<main id="view"></main>
+<nav><button data-t="live" class="on">比分</button><button data-t="sched">赛程</button><button data-t="team">球员</button><button data-t="news">新闻</button></nav>
+<script>
+const API='https://site.api.espn.com/apis/site/v2/sports/basketball/nba';
+const ID='16';
+// 内置赛程（美东时间），连不上实时数据时使用
+const backup=[['01-02T19:00','步行者',0],['01-03T19:00','马刺',1],['01-05T20:00','火箭',0],['01-07T19:30','猛龙',0],['01-08T19:00','奇才',0],['01-11T21:30','骑士',1],['01-14T20:00','公牛',0],['01-16T12:30','76人',0],['01-18T17:00','尼克斯',0],['01-20T20:00','火箭',1],['01-22T21:30','马刺',0],['01-24T18:00','活塞',0],['01-25T20:00','灰熊',0],['01-27T21:30','掘金',1],['01-29T21:30','黄蜂',1],['01-31T18:00','太阳',1]]
+.map(([d,opp,home])=>({date:new Date('2027-'+d+':00-05:00'),opp,home:!!home,state:'pre'}));
+let games=backup,news=[],tab='live',live=false;
+const $=id=>document.getElementById(id);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+const fmt=d=>d.toLocaleString('zh-CN',{month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false});
+function link(title,meta,url){const a=el('a','card');a.href=url;a.target='_blank';a.rel='noopener';a.append(el('div','big',title),el('div','sub',meta));return a}
+function gameCard(g){
+  const c=el('div','card');
+  if(g.id){c.classList.add('act');c.onclick=()=>open_({type:'game',g,page:0})}
+  const label=g.state==='in'?'进行中 '+(g.detail||''):g.state==='post'?'已结束':(g.home?'主场':'客场');
+  const top=el('div','row');top.append(el('span','sub',fmt(g.date)),el('span','tag',label));
+  const mid=el('div','row');mid.append(el('span','big',(g.home?'vs ':'@ ')+g.opp));
+  if(g.state!=='pre'&&g.us!=null)mid.append(el('span','big',g.us+' : '+g.them));
+  c.append(top,mid);return c;
+}
+function render(){
+  const v=$('view');v.replaceChildren();
+  const now=Date.now();
+  if(view){view.type==='game'?showGame(v):showPlayer(v);return}
+  if(tab==='team'){
+    if(!roster.length)v.append(el('div','card',msg||'暂无阵容数据（需放到自己的网址上才能加载）'));
+    roster.forEach(p=>{const c=el('div','card act row');const t=el('div');t.append(el('div','big',p.name),el('div','sub',p.info));c.append(t);if(p.img)c.append(pic(p.img,'face'));c.onclick=()=>open_({type:'player',p});v.append(c)});
+    return;
+  }
+  if(tab==='live'){
+    const hero=el('div','hero');hero.append(el('b',null,'🐺'),el('div',null,'嗷呜～ 狼群集合！'));v.append(hero);
+    const cur=games.find(g=>g.state==='in')||games.find(g=>g.state==='pre'&&g.date>now-3*36e5);
+    const last=games.filter(g=>g.state==='post').pop();
+    v.append(el('h3',null,cur&&cur.state==='in'?'正在比赛':'下一场'),cur?gameCard(cur):el('div','card','暂无场次'));
+    if(last)v.append(el('h3',null,'上一场'),gameCard(last));
+    v.append(link('打开官方实时比分','NBA.com 森林狼主页','https://www.nba.com/timberwolves/'));
+  }else if(tab==='sched'){
+    games.filter(g=>g.date>now-864e5*(live?14:1)).forEach(g=>v.append(gameCard(g)));
+  }else{
+    news.forEach(n=>{const a=link(n.title,n.date,n.url);if(n.img)a.prepend(pic(n.img));v.append(a)});
+    v.append(link('ESPN 森林狼新闻','英文','https://www.espn.com/nba/team/_/name/min/minnesota-timberwolves'),
+      link('NBA.com 官方新闻','英文','https://www.nba.com/timberwolves/news'),
+      link('Google 新闻：森林狼','中文','https://news.google.com/search?q=%E6%A3%AE%E6%9E%97%E7%8B%BC%20NBA&hl=zh-CN'));
+  }
+}
+let view=null,roster=[],msg='';
+function pic(src,cls){const i=el('img',cls);i.src=src;i.alt='';i.onerror=()=>i.remove();return i}
+function btn(text,on,fn){const b=el('button','btn'+(on?' on':''),text);b.onclick=fn;return b}
+function open_(x){view=x;render();scrollTo(0,0);fetchView(x)}
+async function fetchView(x){
+  try{
+    if(x.type==='game')x.data=await get(API+'/summary?event='+x.g.id);
+    else x.data=await get('https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/'+x.p.id+'/overview');
+  }catch(e){x.fail=true}
+  if(view===x)render();
+}
+function showGame(v){
+  const x=view,g=x.g,d=x.data;
+  v.append(btn('‹ 返回',false,()=>{view=null;render()}),gameCard(games.find(y=>y.id===g.id)||g));
+  ['直播','球员数据','集锦'].forEach((t,i)=>v.append(btn(t,x.page===i,()=>{x.page=i;render()})));
+  const wait=x.fail?'加载失败':d?'暂无数据':'正在加载…';
+  const items=[];
+  if(x.page===0)((d&&d.plays)||[]).slice().reverse().forEach(p=>{const c=el('div','card');c.append(el('div','tag',(p.period?.displayValue||'')+' '+(p.clock?.displayValue||'')+'  客 '+p.awayScore+' : '+p.homeScore+' 主'),el('div',null,p.text||''));items.push(c)});
+  if(x.page===1)(d?.boxscore?.players||[]).filter(t=>t.team.id===ID).forEach(t=>{const st=t.statistics[0],lb=st.labels||st.names||[];st.athletes.filter(a=>a.stats?.length).forEach(a=>{const c=el('div','card');c.append(el('div','big',a.athlete.displayName),el('div','sub',a.stats.map((n,i)=>lb[i]+' '+n).join(' · ')));items.push(c)})});
+  if(x.page===2){
+    v.append(link('▶️ YouTube 搜索本场集锦','打开 YouTube','https://www.youtube.com/results?search_query='+encodeURIComponent('Timberwolves '+g.opp+' highlights '+g.date.toISOString().slice(0,10))));
+    (d?.videos||[]).forEach(o=>{const u=o.links?.web?.href||o.links?.source?.href;if(!u)return;const a=link(o.headline||'集锦','ESPN 视频',u);if(o.thumbnail)a.prepend(pic(o.thumbnail));items.push(a)});
+  }
+  if(items.length)v.append(...items);else if(x.page<2)v.append(el('div','card',wait));
+}
+function showPlayer(v){
+  const x=view,p=x.p,t=x.data?.statistics;
+  v.append(btn('‹ 返回',false,()=>{view=null;render()}),el('h2',null,p.name));
+  if(p.img)v.append(pic(p.img));
+  const vals=t?.splits?.[0]?.stats||[];
+  if(!vals.length)v.append(el('div','card',x.fail?'加载失败':x.data?'暂无数据':'正在加载…'));
+  vals.forEach((n,i)=>{const c=el('div','card row');c.append(el('span',null,t.labels[i]),el('span','big',n));v.append(c)});
+}
+async function loadRoster(){
+  msg='正在加载…';
+  try{const r=await get(API+'/teams/min/roster');
+    roster=r.athletes.map(a=>({id:a.id,name:a.displayName,info:'#'+(a.jersey||'-')+' '+(a.position?.abbreviation||''),img:a.headshot?.href}));
+    msg='';
+  }catch(e){msg=''}
+  render();
+}
+function parse(ev){
+  const c=ev.competitions[0];
+  const us=c.competitors.find(x=>x.team.id===ID),them=c.competitors.find(x=>x.team.id!==ID);
+  const st=(c.status||ev.status).type;
+  const score=x=>x.score&&typeof x.score==='object'?x.score.displayValue:x.score;
+  return{id:ev.id,date:new Date(ev.date),opp:them.team.displayName,home:us.homeAway==='home',state:st.state,detail:st.shortDetail,us:score(us),them:score(them)};
+}
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()};
+async function load(){
+  try{
+    const s=await get(API+'/teams/min/schedule');
+    const list=s.events.map(parse);
+    // 当天比分板：进行中的分数以它为准
+    try{const b=await get(API+'/scoreboard');
+      b.events.filter(e=>e.competitions[0].competitors.some(x=>x.team.id===ID)).map(parse).forEach(g=>{
+        const i=list.findIndex(x=>x.id===g.id);if(i>=0)list[i]=g;else list.push(g)});
+    }catch(e){}
+    games=list.sort((a,b)=>a.date-b.date);live=true;
+    $('state').textContent='实时数据 · 更新于 '+new Date().toLocaleTimeString('zh-CN');
+  }catch(e){
+    $('state').textContent=live?'刷新失败，显示上次数据':'未连接实时数据，显示内置的 1 月赛程';
+  }
+  try{const n=await get(API+'/news?team='+ID);
+    news=n.articles.filter(a=>a.links&&a.links.web).map(a=>({title:a.headline,date:new Date(a.published).toLocaleDateString('zh-CN'),url:a.links.web.href,img:a.images&&a.images[0]&&a.images[0].url}));
+  }catch(e){}
+  render();
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;view=null;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));render();scrollTo(0,0)});
+render();load();loadRoster();
+setInterval(()=>{if(document.hidden)return;load();if(view?.type==='game'&&view.g.state!=='post')fetchView(view)},20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+</script>
+</body>
+</html>
